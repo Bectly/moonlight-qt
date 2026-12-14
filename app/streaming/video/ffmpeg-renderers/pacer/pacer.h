@@ -71,6 +71,7 @@ private:
     bool m_Stopping;
 
     IVsyncSource* m_VsyncSource;
+    class PresentationProbe* m_PresentationProbe;
     IFFmpegRenderer* m_VsyncRenderer;
     int m_MaxVideoFps;
     int m_DisplayFps;

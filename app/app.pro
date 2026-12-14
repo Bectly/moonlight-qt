@@ -447,6 +447,10 @@ wayland {
     DEFINES += HAS_WAYLAND
     SOURCES += streaming/video/ffmpeg-renderers/pacer/waylandvsyncsource.cpp
     HEADERS += streaming/video/ffmpeg-renderers/pacer/waylandvsyncsource.h
+    SOURCES += streaming/video/ffmpeg-renderers/pacer/presentationprobe.cpp \
+               streaming/video/ffmpeg-renderers/pacer/presentation-time-protocol.c
+    HEADERS += streaming/video/ffmpeg-renderers/pacer/presentationprobe.h \
+               streaming/video/ffmpeg-renderers/pacer/presentation-time-client-protocol.h
 }
 
 RESOURCES += \

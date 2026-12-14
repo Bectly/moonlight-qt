@@ -249,6 +249,7 @@ FFmpegVideoDecoder::FFmpegVideoDecoder(bool testOnly)
     SDL_zero(m_ActiveWndVideoStats);
     SDL_zero(m_LastWndVideoStats);
     SDL_zero(m_GlobalVideoStats);
+    SDL_zero(m_PeriodicVideoStats);
 
     SDL_AtomicSet(&m_DecoderThreadShouldQuit, 0);
 }
@@ -2150,6 +2151,14 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
 
         // Accumulate these values into the global stats
         addVideoStats(m_ActiveWndVideoStats, m_GlobalVideoStats);
+
+        // Log the same statistics every 10 seconds, so a running stream can be measured
+        // from the log without ending the session to get the global summary.
+        addVideoStats(m_ActiveWndVideoStats, m_PeriodicVideoStats);
+        if (LiGetMicroseconds() > m_PeriodicVideoStats.measurementStartUs + 10000000) {
+            logVideoStats(m_PeriodicVideoStats, "Video stats (last 10 s)");
+            SDL_zero(m_PeriodicVideoStats);
+        }
 
         // Move this window into the last window slot and clear it for next window
         SDL_memcpy(&m_LastWndVideoStats, &m_ActiveWndVideoStats, sizeof(m_ActiveWndVideoStats));

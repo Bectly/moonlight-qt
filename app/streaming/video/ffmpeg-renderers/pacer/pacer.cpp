@@ -9,6 +9,7 @@
 #endif
 
 #ifdef HAS_WAYLAND
+#include "presentationprobe.h"
 #include "waylandvsyncsource.h"
 #endif
 
@@ -36,6 +37,7 @@ Pacer::Pacer(IFFmpegRenderer* renderer, PVIDEO_STATS videoStats) :
     m_DeferredFreeFrame(nullptr),
     m_Stopping(false),
     m_VsyncSource(nullptr),
+    m_PresentationProbe(nullptr),
     m_VsyncRenderer(renderer),
     m_MaxVideoFps(0),
     m_DisplayFps(0),
@@ -58,6 +60,11 @@ Pacer::~Pacer()
     // Stop V-sync callbacks
     delete m_VsyncSource;
     m_VsyncSource = nullptr;
+
+#if defined(SDL_VIDEO_DRIVER_WAYLAND) && defined(HAS_WAYLAND)
+    delete m_PresentationProbe;
+#endif
+    m_PresentationProbe = nullptr;
 
     // Stop the render thread
     if (m_RenderThread != nullptr) {
@@ -173,6 +180,19 @@ int Pacer::renderThread(void* context)
             if (me->m_Stopping) {
                 // Exit this thread
                 break;
+            }
+
+            // Without frame pacing the user asked for the lowest latency. waitToRender() may
+            // have blocked until the next compositor refresh, so frames that arrived meanwhile
+            // are already stale: show only the newest one instead of working through the backlog.
+            if (me->m_VsyncSource == nullptr) {
+                while (me->m_RenderQueue.count() > 1) {
+                    AVFrame* staleFrame = me->m_RenderQueue.dequeue();
+                    me->m_VideoStats->pacerDroppedFrames++;
+                    locker.unlock();
+                    av_frame_free(&staleFrame);
+                    locker.relock();
+                }
             }
 
             frame = me->m_RenderQueue.dequeue();
@@ -332,6 +352,15 @@ bool Pacer::initialize(SDL_Window* window, int maxVideoFps, bool enablePacing)
         m_VsyncThread = SDL_CreateThread(Pacer::vsyncThread, "PacerVsync", this);
     }
 
+#if defined(SDL_VIDEO_DRIVER_WAYLAND) && defined(HAS_WAYLAND)
+    // Measure the delay the compositor adds after rendering (Wayland only)
+    m_PresentationProbe = new PresentationProbe();
+    if (!m_PresentationProbe->initialize(window)) {
+        delete m_PresentationProbe;
+        m_PresentationProbe = nullptr;
+    }
+#endif
+
     // Allow the renderer to perform final preparations for rendering
     m_VsyncRenderer->prepareToRender();
 
@@ -358,8 +387,18 @@ void Pacer::renderFrame(AVFrame* frame)
 
     // Render it
     m_VsyncRenderer->acquireRenderLock();
+#if defined(SDL_VIDEO_DRIVER_WAYLAND) && defined(HAS_WAYLAND)
+    if (m_PresentationProbe != nullptr) {
+        m_PresentationProbe->beforeCommit();
+    }
+#endif
     m_VsyncRenderer->renderFrame(frame);
     m_VsyncRenderer->releaseRenderLock();
+#if defined(SDL_VIDEO_DRIVER_WAYLAND) && defined(HAS_WAYLAND)
+    if (m_PresentationProbe != nullptr) {
+        m_PresentationProbe->poll();
+    }
+#endif
     uint64_t afterRender = LiGetMicroseconds();
 
     m_VideoStats->totalRenderTimeUs += (afterRender - beforeRender);
